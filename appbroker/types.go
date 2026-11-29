@@ -86,19 +86,26 @@ type ConnectionsRequest struct {
 
 // Connection is one item in ConnectionsResponse.Connections.
 type Connection struct {
-	ConnectionID  string   `json:"connection_id"`
-	AppID         string   `json:"app_id"`
-	DisplayName   string   `json:"display_name,omitempty"`
-	DisplayLabel  string   `json:"display_label,omitempty"`
-	IconURL       string   `json:"icon_url,omitempty"`
-	AccountID     string   `json:"account_id"`
-	AuthMethod    string   `json:"auth_method,omitempty"`
-	ExternalID    string   `json:"external_id,omitempty"`
-	Status        string   `json:"status"`
-	Scopes        []string `json:"scopes"`
-	CreatedAt     string   `json:"created_at"`
-	LastRefreshAt string   `json:"last_refresh_at,omitempty"`
-	FailureCount  int      `json:"failure_count"`
+	ConnectionID string   `json:"connection_id"`
+	AppID        string   `json:"app_id"`
+	DisplayName  string   `json:"display_name,omitempty"`
+	DisplayLabel string   `json:"display_label,omitempty"`
+	IconURL      string   `json:"icon_url,omitempty"`
+	AccountID    string   `json:"account_id"`
+	AuthMethod   string   `json:"auth_method,omitempty"`
+	ExternalID   string   `json:"external_id,omitempty"`
+	Status       string   `json:"status"`
+	Scopes       []string `json:"scopes"`
+	// MissingScopes are the app's current scopes this connection was
+	// not granted (the app gained scopes after the user consented);
+	// NeedsReconsent is true when there are any. The connection still
+	// works for the scopes it has; starting the consent flow again
+	// (ConnectionsStart) grants the rest and keeps the connection_id.
+	MissingScopes  []string `json:"missing_scopes,omitempty"`
+	NeedsReconsent bool     `json:"needs_reconsent,omitempty"`
+	CreatedAt      string   `json:"created_at"`
+	LastRefreshAt  string   `json:"last_refresh_at,omitempty"`
+	FailureCount   int      `json:"failure_count"`
 }
 
 // ConnectionsResponse is the JSON returned by GET /v1/connections.
