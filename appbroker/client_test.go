@@ -395,6 +395,7 @@ func TestConnections_Happy(t *testing.T) {
 			"connections": []map[string]any{
 				{"connection_id": "uuid-1", "app_id": "spotify-playlist-bot", "account_id": "default",
 					"status": "active", "scopes": []string{"playlist-read"},
+					"missing_scopes": []string{"user-library-read"}, "needs_reconsent": true,
 					"created_at": "2026-05-08T00:00:00Z", "failure_count": 0},
 			},
 		})
@@ -406,6 +407,9 @@ func TestConnections_Happy(t *testing.T) {
 	}
 	if len(out.Connections) != 1 || out.Connections[0].ConnectionID != "uuid-1" {
 		t.Fatalf("bad: %+v", out)
+	}
+	if c := out.Connections[0]; !c.NeedsReconsent || len(c.MissingScopes) != 1 {
+		t.Errorf("reconsent fields not decoded: %+v", c)
 	}
 }
 
