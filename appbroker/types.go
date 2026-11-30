@@ -21,11 +21,14 @@ type ConnectionsStartRequest struct {
 //
 // Method discriminates: "oauth_user" → RedirectURL is the upstream
 // authorize URL; "external_session" → RedirectURL is the catalog's
-// form_url_template with the signed state token substituted in.
+// form_url_template with the signed state token substituted in;
+// "none" (a credential-less app) → installed already: no redirect, and
+// ConnectionID is the install.
 type ConnectionsStartResponse struct {
-	Method      string `json:"method"`
-	RedirectURL string `json:"redirect_url"`
-	State       string `json:"state"`
+	Method       string `json:"method"`
+	RedirectURL  string `json:"redirect_url"`
+	State        string `json:"state"`
+	ConnectionID string `json:"connection_id,omitempty"`
 }
 
 // TokenResponse is the JSON returned by /v1/credential/oauth-user and
