@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `lint/baseline.golangci.yaml`: the shared lint baseline for every
+  homelab Go repo (parallel tests, no `http.DefaultClient`/`log.Fatal`/
+  stray `context.Background`, `noctx`, `errorlint`, `godox`, ...).
+- `lint/check.sh`: the shared `ci/check.sh` gate (vet, lint, a ratchet
+  that makes new tests parallel, no ticket numbers in comments, tests).
+
+### Changed
+- The admin and API listeners take the run context; app shutdown
+  derives its context from it (`context.WithoutCancel`).
+
 ## v0.5.0 — 2026-11-25
 
 A service framework: every service gets the same bootstrap, HTTP chain,

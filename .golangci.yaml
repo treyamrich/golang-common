@@ -1,0 +1,62 @@
+# Shared golangci-lint baseline for every homelab Go repo (TODO #114a).
+#
+# Each repo's .golangci.yaml starts as a copy of this file and only adds
+# repo-specific rules (depguard boundaries, generated-code paths). Keep
+# the copies in sync when this changes.
+#
+# Each rule here replaces a sentence an agent would otherwise have to
+# remember: a machine-checkable rule belongs in lint, not in CLAUDE.md.
+version: "2"
+linters:
+  # vet, errcheck, staticcheck, unused, ineffassign, govet
+  default: standard
+  enable:
+    # paralleltest/tparallel are ratcheted: ci/check.sh runs them only on
+    # lines changed since origin/main, so old serial tests don't block
+    # but every new test is parallel (or says why not with
+    # //nolint:paralleltest // <reason>, e.g. it swaps a global).
+    - paralleltest
+    - tparallel
+    - forbidigo    # see the patterns below
+    - noctx        # outbound requests carry the caller's context
+    - bodyclose
+    - errorlint    # errors.Is/As, so wrapped apperr kinds still match
+    - nilerr
+    - godox        # follow-up work goes in TODO.md, not in code
+    - thelper
+    - usetesting   # t.Context(), t.TempDir(), t.Setenv()
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^http\.DefaultClient$'
+          msg: "use otelhttp.NewClient (timeouts + dependency metrics)"
+        - pattern: '^http\.(Get|Head|Post|PostForm)$'
+          msg: "use otelhttp.NewClient and a request built with the caller's context"
+        - pattern: '^(log\.Fatal(f|ln)?|log\.Panic(f|ln)?)$'
+          msg: "return the error; only main decides to exit"
+        - pattern: '^os\.Exit$'
+          msg: "return the error; only main decides to exit"
+        - pattern: '^context\.(Background|TODO)$'
+          msg: "pass the caller's ctx; for work that must outlive it use context.WithoutCancel(ctx). If there truly is no ctx, add //nolint:forbidigo // <why>"
+    godox:
+      keywords: [TODO, FIXME, XXX, HACK]
+    paralleltest:
+      ignore-missing-subtests: true
+    thelper:
+      # Check that helpers call Helper() first; don't police param names.
+      t: {name: false}
+      b: {name: false}
+      tb: {name: false}
+  exclusions:
+    generated: strict
+    presets: [std-error-handling]
+    rules:
+      # main and tests own process lifetime and root contexts.
+      - path: '(^|/)cmd/'
+        linters: [forbidigo]
+      - path: '_test\.go$'
+        linters: [forbidigo, noctx, bodyclose]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

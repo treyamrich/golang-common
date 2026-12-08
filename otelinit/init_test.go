@@ -2,6 +2,7 @@ package otelinit
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -54,7 +55,7 @@ func TestInit_PrometheusDefaultServesMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer shutdown(context.Background())
+	defer func() { _ = shutdown(context.Background()) }()
 	metrics.RecordAPI("getTask", 200, metrics.StatusSuccess, 3*time.Millisecond)
 	metrics.RecordDependency("postgres", "GetTask", metrics.StatusFailure, time.Millisecond)
 
@@ -81,7 +82,7 @@ func TestInit_FallsBackToEnvEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	defer shutdown(context.Background())
+	defer func() { _ = shutdown(context.Background()) }()
 }
 
 func TestInit_Idempotent(t *testing.T) {
@@ -95,7 +96,7 @@ func TestInit_Idempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first init: %v", err)
 	}
-	defer shutdown(context.Background())
+	defer func() { _ = shutdown(context.Background()) }()
 
 	_, err2 := Init(context.Background(), Config{
 		ServiceName:  "svc",
@@ -103,7 +104,7 @@ func TestInit_Idempotent(t *testing.T) {
 		OTLPEndpoint: "localhost:4317",
 		Insecure:     true,
 	})
-	if err2 != ErrAlreadyInitialized {
+	if !errors.Is(err2, ErrAlreadyInitialized) {
 		t.Fatalf("expected ErrAlreadyInitialized, got %v", err2)
 	}
 }
@@ -136,7 +137,7 @@ func TestInit_ManualReaderEndToEnd(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	otel.SetMeterProvider(mp)
-	defer mp.Shutdown(context.Background())
+	defer func() { _ = mp.Shutdown(context.Background()) }()
 
 	meter := otel.Meter("test")
 	ctr, err := meter.Int64Counter("test.counter")

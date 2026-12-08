@@ -79,7 +79,8 @@ func New(cfg Config) (*DB, error) {
 	if cfg.MaxConnLifetime > 0 {
 		pc.MaxConnLifetime = cfg.MaxConnLifetime
 	}
-	pool, err := pgxpool.NewWithConfig(context.Background(), pc)
+	// New has no ctx; pgxpool connects lazily, so this ctx bounds nothing.
+	pool, err := pgxpool.NewWithConfig(context.Background(), pc) //nolint:forbidigo // see above
 	if err != nil {
 		return nil, fmt.Errorf("postgres: pool: %w", err)
 	}

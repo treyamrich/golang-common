@@ -141,10 +141,11 @@ func (r runnerFunc) Run(ctx context.Context) error { return r.fn(ctx) }
 // Run bootstraps the process and never returns. C is the service's
 // config struct (see package config); use struct{} if it has none.
 func Run[C any](name string, setup func(ctx context.Context, a *App, cfg C) error) {
+	//nolint:forbidigo // the process root: Run is what main calls
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	code := run(ctx, name, setup)
 	stop()
-	os.Exit(code)
+	os.Exit(code) //nolint:forbidigo // Run stands in for main and owns the exit code
 }
 
 // run is Run without the signal handling and os.Exit, for tests. ctx
@@ -171,7 +172,7 @@ func run[C any](sigctx context.Context, name string, setup func(context.Context,
 	}
 
 	a := &App{Name: name, Cfg: base}
-	admin, adminLn, err := a.adminServer()
+	admin, adminLn, err := a.adminServer(sigctx)
 	if err != nil {
 		slog.Error("admin server", "error", err.Error())
 		return 1
@@ -189,7 +190,7 @@ func run[C any](sigctx context.Context, name string, setup func(context.Context,
 	}
 
 	// Shutdown: dependencies after runners, metrics last.
-	closeCtx, cancel := context.WithTimeout(context.Background(), base.ShutdownTimeout)
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(sigctx), base.ShutdownTimeout)
 	defer cancel()
 	a.closeComponents(closeCtx)
 	_ = admin.Shutdown(closeCtx)
@@ -287,7 +288,7 @@ func (a *App) closeComponents(ctx context.Context) {
 	}
 }
 
-func (a *App) adminServer() (*http.Server, net.Listener, error) {
+func (a *App) adminServer(ctx context.Context) (*http.Server, net.Listener, error) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Handler(a.Name, a.Cfg.Version, a.Cfg.Commit))
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +301,8 @@ func (a *App) adminServer() (*http.Server, net.Listener, error) {
 		health.ReadinessHandler(a.Name, a.Cfg.Version, a.Cfg.Commit, a.checks()...).ServeHTTP(w, r)
 	})
 	mux.Handle("GET /metrics", otelinit.Handler())
-	ln, err := net.Listen("tcp", a.Cfg.AdminAddr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", a.Cfg.AdminAddr)
 	if err != nil {
 		return nil, nil, err
 	}
