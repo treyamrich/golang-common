@@ -2,7 +2,6 @@
 package metrictest
 
 import (
-	"context"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -34,7 +33,7 @@ func Install(t *testing.T) *Reader {
 func (r *Reader) Counts(t *testing.T, name, label string) map[string]uint64 {
 	t.Helper()
 	var rm metricdata.ResourceMetrics
-	if err := r.r.Collect(context.Background(), &rm); err != nil {
+	if err := r.r.Collect(t.Context(), &rm); err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]uint64{}

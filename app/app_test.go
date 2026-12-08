@@ -24,6 +24,7 @@ func (d fakeDep) Close(context.Context) error { d.add("close " + d.name); return
 func (d fakeDep) Check(context.Context) error { return d.checkErr }
 
 func testEnv(t *testing.T) {
+	t.Helper()
 	t.Setenv("ADMIN_ADDR", "127.0.0.1:0")
 	t.Setenv("SHUTDOWN_DELAY", "0s")
 	t.Setenv("SHUTDOWN_TIMEOUT", "2s")

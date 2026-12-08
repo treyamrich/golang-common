@@ -5,8 +5,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check.sh ratchets parallel tests against origin/main
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test -race -cover ./...
-      - run: go vet ./...
+      - run: ci/check.sh

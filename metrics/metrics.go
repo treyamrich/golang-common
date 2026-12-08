@@ -264,6 +264,10 @@ func validStatus(s Status) Status {
 	return s
 }
 
+// noCtx is the context for recording: the Record* API takes no caller
+// context, so samples carry no exemplars or trace links.
+var noCtx = context.Background() //nolint:forbidigo // see above
+
 // RecordAPI records one inbound request on api_histogram.
 //
 // api is the route's stable name (the OpenAPI operationId, or
@@ -273,7 +277,7 @@ func RecordAPI(api string, httpStatus int, status Status, d time.Duration) {
 	if ensureStandard() != nil {
 		return
 	}
-	apiHistogram.Record(context.Background(), d.Seconds(), withStandard(
+	apiHistogram.Record(noCtx, d.Seconds(), withStandard(
 		attribute.String("api", api),
 		attribute.String("http_status", strconv.Itoa(httpStatus)),
 		attribute.String("status", string(validStatus(status))),
@@ -287,7 +291,7 @@ func RecordDependency(dependency, operation string, status Status, d time.Durati
 	if ensureStandard() != nil {
 		return
 	}
-	depHistogram.Record(context.Background(), d.Seconds(), withStandard(
+	depHistogram.Record(noCtx, d.Seconds(), withStandard(
 		attribute.String("dependency", dependency),
 		attribute.String("operation", operation),
 		attribute.String("status", string(validStatus(status))),
@@ -299,7 +303,7 @@ func RecordJob(job string, status Status, d time.Duration) {
 	if ensureStandard() != nil {
 		return
 	}
-	jobHistogram.Record(context.Background(), d.Seconds(), withStandard(
+	jobHistogram.Record(noCtx, d.Seconds(), withStandard(
 		attribute.String("job", job),
 		attribute.String("status", string(validStatus(status))),
 	))
@@ -318,7 +322,7 @@ func IncCounter(name string, labels map[string]string) error {
 	if err != nil {
 		return err
 	}
-	c.Add(context.Background(), 1, metric.WithAttributes(adhocAttrs(labels)...))
+	c.Add(noCtx, 1, metric.WithAttributes(adhocAttrs(labels)...))
 	return nil
 }
 
@@ -334,7 +338,7 @@ func RecordHistogram(name string, value float64, labels map[string]string) error
 	if err != nil {
 		return err
 	}
-	h.Record(context.Background(), value, metric.WithAttributes(adhocAttrs(labels)...))
+	h.Record(noCtx, value, metric.WithAttributes(adhocAttrs(labels)...))
 	return nil
 }
 

@@ -58,7 +58,7 @@ func collectByName(t *testing.T, r *sdkmetric.ManualReader, name string) (metric
 func attrSet(kvs []attribute.KeyValue) map[string]string {
 	out := map[string]string{}
 	for _, kv := range kvs {
-		out[string(kv.Key)] = kv.Value.Emit()
+		out[string(kv.Key)] = kv.Value.String()
 	}
 	return out
 }

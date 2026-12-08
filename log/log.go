@@ -170,7 +170,7 @@ func FromContext(ctx context.Context) string {
 // background context is used.
 func WithCxid(ctx context.Context, cxid string) context.Context {
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = context.Background() //nolint:forbidigo // documented nil-ctx fallback
 	}
 	return context.WithValue(ctx, CxidKey, cxid)
 }
