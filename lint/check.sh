@@ -33,7 +33,10 @@ if git grep -nE '//.*#[0-9]{2,}\b' -- '*.go' ':!*.gen.go' ':!**/openapi/**'; the
 fi
 
 echo "--- unit tests"
-# -race needs cgo; the in-cluster runners have no C toolchain yet.
+# -race needs cgo and a C compiler. The in-cluster runner pools of the Go
+# repos use argoapps-homelab's actions-runner-cgo image (gcc + libc6-dev);
+# elsewhere without gcc the tests still run, just without the detector.
 race=()
 if [ "$(go env CGO_ENABLED)" = 1 ] && command -v gcc >/dev/null; then race=(-race); fi
+if [ ${#race[@]} -gt 0 ]; then echo "    with -race"; else echo "    WITHOUT -race (no cgo or no gcc)"; fi
 go test "${race[@]}" -count=1 ./...
