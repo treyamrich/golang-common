@@ -2,6 +2,7 @@ package tokencache_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -72,13 +73,20 @@ func TestKeyed_ConcurrentSameKeyShareFetch(t *testing.T) {
 	}
 }
 
-func TestKeyed_MaxEntriesEvictsExpiredFirst(t *testing.T) {
+func TestKeyed_EvictsOneEntryExpiredFirst(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
+	var fetches sync.Map // key -> *atomic.Int32
+	count := func(key int) int32 {
+		v, _ := fetches.LoadOrStore(key, new(atomic.Int32))
+		return v.(*atomic.Int32).Load()
+	}
 	k := tokencache.NewKeyed(func(_ context.Context, key int) (int, time.Time, error) {
+		v, _ := fetches.LoadOrStore(key, new(atomic.Int32))
+		v.(*atomic.Int32).Add(1)
 		ttl := time.Hour
-		if key%2 == 1 {
-			ttl = time.Minute // odd keys expire soon
+		if key == 1 {
+			ttl = time.Minute // key 1 expires soon
 		}
 		return key, clk.Now().Add(ttl), nil
 	}, tokencache.WithClock(clk.Now), tokencache.WithMaxEntries(4), tokencache.WithSkew(0))
@@ -88,12 +96,139 @@ func TestKeyed_MaxEntriesEvictsExpiredFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	clk.Advance(2 * time.Minute) // odd keys now expired
+	clk.Advance(2 * time.Minute) // key 1 expired; the others live
 	if _, err := k.Get(t.Context(), 10); err != nil {
 		t.Fatal(err)
 	}
-	if got := k.Len(); got != 3 {
-		t.Fatalf("Len = %d, want 3 (0, 2 kept; 1, 3 evicted; 10 added)", got)
+	if got := k.Len(); got != 4 {
+		t.Fatalf("Len = %d, want 4 (one evicted, one added)", got)
+	}
+	for _, key := range []int{0, 2, 3} {
+		if _, err := k.Get(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		if count(key) != 1 {
+			t.Fatalf("key %d refetched (%d); only the expired key should be evicted", key, count(key))
+		}
+	}
+}
+
+// overCap runs pattern through a Keyed of capacity capN and returns
+// the fetch count, checking the cap holds throughout.
+func overCap(t *testing.T, capN int, pattern []int) int {
+	t.Helper()
+	var fetches atomic.Int32
+	k := tokencache.NewKeyed(func(_ context.Context, key int) (int, time.Time, error) {
+		fetches.Add(1)
+		return key, time.Now().Add(time.Hour), nil
+	}, tokencache.WithMaxEntries(capN))
+	for _, key := range pattern {
+		if _, err := k.Get(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		if k.Len() > capN {
+			t.Fatalf("Len = %d > cap %d", k.Len(), capN)
+		}
+	}
+	if k.Len() != capN {
+		t.Fatalf("Len = %d, want %d (one eviction per new key, not all)", k.Len(), capN)
+	}
+	return int(fetches.Load())
+}
+
+func TestKeyed_StrictRoundRobinOverCapKeepsHits(t *testing.T) {
+	t.Parallel()
+	// Cap N, N+1 keys in strict rotation. Dropping every idle entry, or
+	// LRU, makes every Get a fetch; random single eviction hits ~60%.
+	const capN, gets = 4, 1000
+	pattern := make([]int, gets)
+	for i := range pattern {
+		pattern[i] = i % (capN + 1)
+	}
+	if f := overCap(t, capN, pattern); f > gets*6/10 {
+		t.Fatalf("%d fetches for %d Gets; want a high hit rate", f, gets)
+	}
+}
+
+func TestKeyed_HotKeysSurviveAColdKey(t *testing.T) {
+	t.Parallel()
+	// N hot keys at the cap plus an occasional cold one.
+	const capN = 4
+	var pattern []int
+	for round := range 250 {
+		pattern = append(pattern, 0, 1, 2, 3)
+		if round%5 == 0 {
+			pattern = append(pattern, capN)
+		}
+	}
+	if f := overCap(t, capN, pattern); f > len(pattern)*35/100 {
+		t.Fatalf("%d fetches for %d Gets; want a high hit rate", f, len(pattern))
+	}
+}
+
+func TestKeyed_EvictionPrefersEmptyOverBackoff(t *testing.T) {
+	t.Parallel()
+	clk := newClock()
+	var failing atomic.Int32
+	k := tokencache.NewKeyed(func(_ context.Context, key int) (int, time.Time, error) {
+		switch key {
+		case 0: // errors, held in backoff
+			failing.Add(1)
+			return 0, time.Time{}, errors.New("upstream down")
+		case 1: // expires at once: nothing usable cached
+			return 1, time.Time{}, nil
+		}
+		return key, clk.Now().Add(time.Hour), nil
+	}, tokencache.WithClock(clk.Now), tokencache.WithMaxEntries(2), tokencache.WithErrorBackoff(time.Minute))
+
+	_, _ = k.Get(t.Context(), 0)
+	_, _ = k.Get(t.Context(), 1)
+	_, _ = k.Get(t.Context(), 2) // evicts 1 (empty), not 0 (backoff)
+	if _, err := k.Get(t.Context(), 0); err == nil {
+		t.Fatal("want backoff error")
+	}
+	if failing.Load() != 1 {
+		t.Fatalf("failing fetches = %d, want 1: the backoff entry was evicted", failing.Load())
+	}
+}
+
+func TestKeyed_PinnedEntryNotEvicted(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	var slowFetches atomic.Int32
+	k := tokencache.NewKeyed(func(_ context.Context, key int) (int, time.Time, error) {
+		if key == 0 {
+			slowFetches.Add(1)
+			started <- struct{}{}
+			<-release
+		}
+		return key, time.Now().Add(time.Hour), nil
+	}, tokencache.WithMaxEntries(1))
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if v, err := k.Get(t.Context(), 0); err != nil || v != 0 {
+			t.Errorf("Get(0) = %d, %v", v, err)
+		}
+	}()
+	<-started
+	// Key 0 is in use; adding key 1 must not evict it, so the cache
+	// briefly exceeds its cap.
+	if _, err := k.Get(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if k.Len() != 2 {
+		t.Fatalf("Len = %d, want 2 (pinned entry kept)", k.Len())
+	}
+	close(release)
+	<-done
+	if _, err := k.Get(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if slowFetches.Load() != 1 {
+		t.Fatalf("key 0 fetched %d times; its in-flight result was lost", slowFetches.Load())
 	}
 }
 

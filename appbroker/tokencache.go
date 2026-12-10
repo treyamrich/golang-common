@@ -82,7 +82,17 @@ func userKey(in Install) tokenKey {
 
 // fetch asks the broker. A token without an access token or expiry is
 // returned but not cached.
+//
+// It drops any forwarded sign-in (WithIDToken) from ctx. The fetch runs
+// with the first caller's ctx and its result is shared by every caller
+// of the key, and the broker answers a signed-in oauth-user request for
+// the signed-in user (the ID token's sub), not the user_id asked for.
+// So a caller signed in as user A asking for user B's install would
+// otherwise cache A's token under B's key. The key (user, app, account)
+// is what scopes the token; the consumer's own credential authorises
+// the call.
 func (t *TokenCache) fetch(ctx context.Context, k tokenKey) (TokenResponse, time.Time, error) {
+	ctx = WithIDToken(ctx, "")
 	var tok TokenResponse
 	var err error
 	if k.kind == 'u' {

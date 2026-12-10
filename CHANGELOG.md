@@ -17,7 +17,10 @@
 
 ### Changed
 - `appbroker.TokenCache` is built on `tokencache.Keyed`: concurrent
-  misses for one install now make one broker call. `TokenCacheOption`
+  misses for one install now make one broker call, and the fetch no
+  longer forwards the caller's `WithIDToken` (the cached token is scoped
+  by user/app/account and shared, so it must not be fetched as whoever
+  is signed in). `TokenCacheOption`
   is now an alias of `tokencache.Option` (`WithTokenSkew`/`WithClock`
   unchanged).
 - The admin and API listeners take the run context; app shutdown

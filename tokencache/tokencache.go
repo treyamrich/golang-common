@@ -12,19 +12,29 @@
 //     it (context.WithoutCancel plus a timeout), so one caller giving up
 //     returns ctx.Err() to that caller only; the others still get the
 //     result.
-//   - A value is reused until expiry minus a skew (DefaultSkew).
+//   - A value is reused until expiry minus a skew (DefaultSkew). A skew
+//     at least as long as the token's lifetime means nothing is ever
+//     cached: every Get fetches.
 //   - Errors are not cached, unless WithErrorBackoff asks for a short
 //     negative-cache window to protect a failing upstream.
 //   - Invalidate drops the value, for a retry after an upstream 401.
 //
 // Cache holds one value; Keyed holds one per key (per user, per token
 // hash, ...).
+//
+// The fetch sees the context values of the caller that started it
+// (cxid for logs and traces), and its result is shared with every
+// other caller of that key. So the fetch must not depend on per-caller
+// identity carried in the context (a forwarded user sign-in, say): put
+// whatever scopes the token into the key, and strip the rest from ctx
+// inside the fetch.
 package tokencache
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -61,10 +71,16 @@ func WithSkew(d time.Duration) Option {
 	return func(o *options) { o.skew = max(d, 0) }
 }
 
-// WithFetchTimeout overrides DefaultFetchTimeout. 0 means no timeout
-// (the fetch must bound itself, e.g. with an HTTP client timeout).
+// WithFetchTimeout overrides DefaultFetchTimeout. d <= 0 means the
+// default: a fetch is always bounded, since one that never returned
+// would block its key for good.
 func WithFetchTimeout(d time.Duration) Option {
-	return func(o *options) { o.fetchTimeout = max(d, 0) }
+	return func(o *options) {
+		if d <= 0 {
+			d = DefaultFetchTimeout
+		}
+		o.fetchTimeout = d
+	}
 }
 
 // WithErrorBackoff makes a failed fetch's error the answer for d, so a
@@ -80,14 +96,20 @@ func WithClock(now func() time.Time) Option {
 	return func(o *options) { o.now = now }
 }
 
-// WithMaxEntries bounds a Keyed cache (default 1024). When a new key
-// would exceed it, expired idle entries are dropped first, then the
-// idle rest. Ignored by Cache.
+// WithMaxEntries bounds a Keyed cache (default 1024); n <= 0 means
+// unlimited. When a new key would exceed it one idle entry is evicted:
+// one holding nothing usable first, then one in error backoff (so a
+// backoff survives while there is anything cheaper to drop), then a
+// live one, at random within each group. Entries in use (a Get in progress) are
+// never evicted, so with that many concurrent keys the cache briefly
+// exceeds n. Cache ignores it.
 func WithMaxEntries(n int) Option {
 	return func(o *options) { o.maxEntries = n }
 }
 
-// ErrFetchPanicked is returned to every waiter when the fetch panics.
+// ErrFetchPanicked is returned to every waiter when the fetch panics
+// (the error carries the panic value and stack) or exits its goroutine
+// without returning (runtime.Goexit).
 var ErrFetchPanicked = errors.New("tokencache: fetch panicked")
 
 // Cache holds one value. The zero value is not usable; call New.
@@ -166,18 +188,28 @@ func (c *Cache[T]) Invalidate() {
 	c.inflight = nil
 }
 
-// idleExpired reports whether the cache holds nothing usable and has no
-// fetch in flight (Keyed eviction).
-func (c *Cache[T]) idleExpired() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.inflight == nil && !c.freshLocked(c.opts.now())
-}
+// Eviction classes for Keyed, cheapest to lose first.
+const (
+	evictEmpty   = iota // nothing usable cached
+	evictBackoff        // a live error backoff (evicting it ends the backoff)
+	evictLive           // a fresh value
+	evictNever          // a fetch in flight: its result must land
+)
 
-func (c *Cache[T]) idle() bool {
+func (c *Cache[T]) evictClass() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.inflight == nil
+	now := c.opts.now()
+	switch {
+	case c.inflight != nil:
+		return evictNever
+	case c.freshLocked(now):
+		return evictLive
+	case c.err != nil && now.Before(c.errUntil):
+		return evictBackoff
+	default:
+		return evictEmpty
+	}
 }
 
 func (c *Cache[T]) freshLocked(now time.Time) bool {
@@ -186,20 +218,25 @@ func (c *Cache[T]) freshLocked(now time.Time) bool {
 
 func (c *Cache[T]) run(ctx context.Context, cl *call[T]) {
 	var exp time.Time
+	returned := false
 	defer func() {
-		if r := recover(); r != nil {
+		if !returned {
+			// A panic, or runtime.Goexit (recover returns nil for it).
 			var zero T
-			cl.val, cl.err, exp = zero, fmt.Errorf("%w: %v", ErrFetchPanicked, r), time.Time{}
+			cl.val, exp = zero, time.Time{}
+			if r := recover(); r != nil {
+				cl.err = fmt.Errorf("%w: %v\n%s", ErrFetchPanicked, r, debug.Stack())
+			} else {
+				cl.err = fmt.Errorf("%w: fetch exited without returning (runtime.Goexit)", ErrFetchPanicked)
+			}
 		}
 		c.finish(cl, exp)
 		close(cl.done)
 	}()
-	if c.opts.fetchTimeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.opts.fetchTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, c.opts.fetchTimeout)
+	defer cancel()
 	cl.val, exp, cl.err = c.fetch(ctx)
+	returned = true
 }
 
 func (c *Cache[T]) finish(cl *call[T], exp time.Time) {

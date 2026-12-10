@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -355,16 +357,22 @@ func TestCache_FetchTimeout(t *testing.T) {
 	}
 }
 
-func TestCache_NoFetchTimeout(t *testing.T) {
+func TestCache_NonPositiveFetchTimeoutMeansDefault(t *testing.T) {
 	t.Parallel()
-	c := tokencache.New(func(ctx context.Context) (string, time.Time, error) {
-		if _, ok := ctx.Deadline(); ok {
-			t.Error("fetch ctx has a deadline with WithFetchTimeout(0)")
+	for _, d := range []time.Duration{0, -time.Second} {
+		start := time.Now()
+		c := tokencache.New(func(ctx context.Context) (string, time.Time, error) {
+			dl, ok := ctx.Deadline()
+			if !ok {
+				t.Errorf("WithFetchTimeout(%v): fetch ctx has no deadline", d)
+			} else if got := dl.Sub(start); got < tokencache.DefaultFetchTimeout-time.Second || got > tokencache.DefaultFetchTimeout+time.Second {
+				t.Errorf("WithFetchTimeout(%v): deadline in %v, want ~DefaultFetchTimeout", d, got)
+			}
+			return "x", time.Time{}, nil
+		}, tokencache.WithFetchTimeout(d))
+		if _, err := c.Get(t.Context()); err != nil {
+			t.Fatal(err)
 		}
-		return "x", time.Time{}, nil
-	}, tokencache.WithFetchTimeout(0))
-	if _, err := c.Get(t.Context()); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -416,6 +424,32 @@ func TestCache_PanicIsAnError(t *testing.T) {
 	}
 	if v := mustGet(t, c); v != "ok" {
 		t.Fatalf("after panic got %q", v)
+	}
+}
+
+func TestCache_PanicErrorCarriesStack(t *testing.T) {
+	t.Parallel()
+	c := tokencache.New(func(context.Context) (string, time.Time, error) { panic("kaboom") })
+	_, err := c.Get(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "kaboom") || !strings.Contains(err.Error(), "goroutine") {
+		t.Fatalf("err = %v, want panic value and stack", err)
+	}
+}
+
+func TestCache_GoexitIsAnError(t *testing.T) {
+	t.Parallel()
+	var n atomic.Int32
+	c := tokencache.New(func(context.Context) (string, time.Time, error) {
+		if n.Add(1) == 1 {
+			runtime.Goexit()
+		}
+		return "ok", time.Now().Add(time.Hour), nil
+	})
+	if v, err := c.Get(t.Context()); !errors.Is(err, tokencache.ErrFetchPanicked) {
+		t.Fatalf("Get = %q, %v; want ErrFetchPanicked, not a zero value with nil error", v, err)
+	}
+	if v := mustGet(t, c); v != "ok" {
+		t.Fatalf("after Goexit got %q", v)
 	}
 }
 

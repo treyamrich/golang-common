@@ -291,3 +291,20 @@ func TestTokenCache_ConcurrentMissesShareOneBrokerCall(t *testing.T) {
 		t.Fatalf("want 1 broker call for concurrent misses, got %d", hits.Load())
 	}
 }
+
+func TestTokenCache_DoesNotForwardSignIn(t *testing.T) {
+	t.Parallel()
+	fb := newFakeBroker(t)
+	var hits atomic.Int32
+	fb.handle("GET /v1/credential/oauth-user", tokenHandler(&hits, "at", time.Now().Add(time.Hour)))
+	cache := appbroker.NewTokenCache(modeB(fb))
+	// The result is cached for (sub-b, app) and shared with every caller,
+	// so it must not be fetched as whoever happens to be signed in.
+	ctx := appbroker.WithIDToken(t.Context(), "id-token-of-sub-a")
+	if _, err := cache.UserToken(ctx, appbroker.Install{AppID: "app", UserID: "sub-b"}); err != nil {
+		t.Fatal(err)
+	}
+	if fb.gotIDTok != "" {
+		t.Fatalf("X-Homelab-Identity forwarded on a cached fetch: %q", fb.gotIDTok)
+	}
+}
