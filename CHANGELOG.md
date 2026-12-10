@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 — 2026-12-10
 
 ### Added
 - `lint/baseline.golangci.yaml`: the shared lint baseline for every
@@ -8,8 +8,21 @@
   stray `context.Background`, `noctx`, `errorlint`, `godox`, ...).
 - `lint/check.sh`: the shared `ci/check.sh` gate (vet, lint, a ratchet
   that makes new tests parallel, no ticket numbers in comments, tests).
+- `tokencache`: `Cache[T]` / `Keyed[K, T]` for short-lived credentials.
+  Concurrent misses share one fetch; the fetch runs outside the lock on
+  a context detached from the caller (`WithoutCancel` + timeout), so a
+  cancelled caller doesn't fail the others; expiry skew (default 30s);
+  errors not cached (optional `WithErrorBackoff`); `Invalidate` for a
+  401 retry; injectable clock; `Keyed` is bounded (`WithMaxEntries`).
 
 ### Changed
+- `appbroker.TokenCache` is built on `tokencache.Keyed`: concurrent
+  misses for one install now make one broker call, and the fetch no
+  longer forwards the caller's `WithIDToken` (the cached token is scoped
+  by user/app/account and shared, so it must not be fetched as whoever
+  is signed in). `TokenCacheOption`
+  is now an alias of `tokencache.Option` (`WithTokenSkew`/`WithClock`
+  unchanged).
 - The admin and API listeners take the run context; app shutdown
   derives its context from it (`context.WithoutCancel`).
 
