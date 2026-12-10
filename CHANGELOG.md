@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 — 2026-12-10
 
 ### Added
 - `lint/baseline.golangci.yaml`: the shared lint baseline for every
