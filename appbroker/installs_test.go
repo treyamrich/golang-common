@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,5 +258,36 @@ func TestTokenCache_RejectsIncompleteInstall(t *testing.T) {
 	}
 	if fb.hits.Load() != 0 {
 		t.Error("no request should be sent")
+	}
+}
+
+func TestTokenCache_ConcurrentMissesShareOneBrokerCall(t *testing.T) {
+	t.Parallel()
+	fb := newFakeBroker(t)
+	var hits atomic.Int32
+	release := make(chan struct{})
+	fb.handle("GET /v1/credential/oauth-user", func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-release
+		writeJSON(w, 200, map[string]string{"access_token": "at", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	})
+	cache := appbroker.NewTokenCache(modeB(fb))
+	in := appbroker.Install{AppID: "app", UserID: "sub-a"}
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if tok, err := cache.UserToken(t.Context(), in); err != nil || tok.AccessToken != "at" {
+				t.Errorf("tok=%+v err=%v", tok, err)
+			}
+		})
+	}
+	for hits.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	if hits.Load() != 1 {
+		t.Fatalf("want 1 broker call for concurrent misses, got %d", hits.Load())
 	}
 }

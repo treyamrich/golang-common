@@ -37,6 +37,7 @@ All packages share the module version.
 | `log` | JSON slog, cxid on every `*Context` log call |
 | `health` | `/healthz` and `/readyz` handlers (used by `app`) |
 | `appbroker` | app-broker client SDK |
+| `tokencache` | `Cache[T]` / `Keyed[K,T]`: cache a short-lived token until expiry − skew; concurrent misses share one fetch, caller cancellation doesn't fail the others, `Invalidate` for 401 retry |
 
 ### `app` — process bootstrap
 
@@ -281,6 +282,30 @@ listing a user's connections require it.
 Errors are typed sentinels (`ErrForbidden`, `ErrNotFound`,
 `ErrConsentRevoked`, `ErrUpstreamUnavailable`, …) usable with
 `errors.Is`.
+
+### `tokencache` — short-lived tokens
+
+```go
+tokens := tokencache.New(func(ctx context.Context) (string, time.Time, error) {
+    t, err := mint(ctx)               // any token endpoint
+    return t.Value, t.ExpiresAt, err  // zero expiry = use once, don't cache
+})
+tok, err := tokens.Get(ctx)
+if upstream401 {
+    tokens.Invalidate()               // next Get fetches again
+}
+
+// One per key (per user, per token hash): tokencache.NewKeyed(fetch).Get(ctx, key)
+```
+
+- A value is reused until expiry − skew (`WithSkew`, default 30s).
+- Concurrent misses share one fetch; readers of a valid value never wait on it.
+- The fetch runs on `context.WithoutCancel(ctx)` + `WithFetchTimeout`
+  (default 30s): a caller whose ctx ends gets `ctx.Err()`, the others
+  still get the token. The first caller's ctx values (cxid) carry over.
+- Errors are not cached; `WithErrorBackoff(d)` returns the last error for
+  `d` instead of hitting a failing upstream once per caller.
+- `Keyed` holds at most `WithMaxEntries` keys (default 1024).
 
 ### `health` — /healthz and /readyz
 
