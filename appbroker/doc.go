@@ -5,7 +5,7 @@
 //
 // The package depends only on the Go standard library — by design it
 // does NOT import the broker's internal packages, so it can be
-// imported by external consumers (spotify-service, homelab-dashboard, …)
+// imported by external consumers (homelab-services, homelab-dashboard, …)
 // without dragging server-side concerns along.
 //
 // # Authentication
