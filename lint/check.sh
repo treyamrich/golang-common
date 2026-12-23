@@ -29,8 +29,9 @@ echo "--- no old ticket refs"
 # split, so code citing either goes stale. Cite a tracker id (AOS-20) or a
 # design §; old -> new ids: ai/docs/homelab/project-tracker/homelab-split-ids.md.
 # Bare "#<n>" in Go comments is banned too: it reads as a TODO number.
+# Applied migrations are immutable (checksums), so they are skipped.
 if git grep -nE '//.*#[0-9]{2,}\b' -- '*.go' ':!*.gen.go' ':!**/openapi/**' \
-  || git grep -nIE 'TODO ?#[0-9]+|HOMELAB-[0-9]+' -- . ':!*.md' ':!*.gen.go' ':!**/openapi/**'; then
+  || git grep -nIE 'TODO ?#[0-9]+|HOMELAB-[0-9]+' -- . ':!*.md' ':!*.gen.go' ':!**/openapi/**' ':!**/flyway/**' ':!**/migrations/**'; then
   echo "replace the refs above with a tracker id (e.g. AOS-20) or a design §" >&2
   exit 1
 fi
