@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The pre-merge gate every homelab Go repo runs as ci/check.sh, in CI and
 # locally (`make check`), and the gate agents run before calling work
-# done (TODO #114). Canonical copy: golang-common/lint/check.sh; repos
+# done (AOS-7). Canonical copy: golang-common/lint/check.sh; repos
 # copy it and add their own steps at the end (generated code, chart
 # render, integration tags).
 set -euo pipefail
@@ -24,11 +24,14 @@ else
   echo "--- lint: parallel tests skipped ($BASE not found; fetch with depth 0)"
 fi
 
-echo "--- no ticket numbers in Go comments"
-# Follow-up work lives in TODO.md, and its numbers get reused, so a
-# comment citing one goes stale. Cite the design doc section instead.
-if git grep -nE '//.*#[0-9]{2,}\b' -- '*.go' ':!*.gen.go' ':!**/openapi/**'; then
-  echo "remove the ticket references above (cite a design § or nothing)" >&2
+echo "--- no old ticket refs"
+# TODO.md is frozen (its numbers were reused) and the HOMELAB project was
+# split, so code citing either goes stale. Cite a tracker id (AOS-20) or a
+# design §; old -> new ids: ai/docs/homelab/project-tracker/homelab-split-ids.md.
+# Bare "#<n>" in Go comments is banned too: it reads as a TODO number.
+if git grep -nE '//.*#[0-9]{2,}\b' -- '*.go' ':!*.gen.go' ':!**/openapi/**' \
+  || git grep -nIE 'TODO ?#[0-9]+|HOMELAB-[0-9]+' -- . ':!*.md' ':!*.gen.go' ':!**/openapi/**'; then
+  echo "replace the refs above with a tracker id (e.g. AOS-20) or a design §" >&2
   exit 1
 fi
 

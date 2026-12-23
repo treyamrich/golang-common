@@ -1,4 +1,4 @@
-# Shared golangci-lint baseline for every homelab Go repo (TODO #114a).
+# Shared golangci-lint baseline for every homelab Go repo (AOS-8).
 #
 # Each repo's .golangci.yaml starts as a copy of this file and only adds
 # repo-specific rules (depguard boundaries, generated-code paths). Keep

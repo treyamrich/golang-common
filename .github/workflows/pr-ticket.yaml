@@ -1,0 +1,21 @@
+name: pr-ticket
+# Every PR names its ticket: the body needs a line "Tracker: <KEY>-<n>"
+# (label no-ticket opts a trivial change out), and added lines may not
+# cite retired TODO.md numbers or HOMELAB ids. Shared action and script:
+# argoapps-homelab .github/actions/pr-ticket (tracker AOS-5).
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  ticket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: treyamrich/argoapps-homelab/.github/actions/pr-ticket@main
