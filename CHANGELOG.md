@@ -10,6 +10,12 @@
   it in `.claude/settings.json` (see the script's header). It skips
   clean trees and honours `stop_hook_active`.
 
+### Changed
+- `lint/check.sh`: the ticket-ref ban also fails on retired TODO.md
+  numbers (`TODO #<n>`) and HOMELAB ids in any tracked file outside
+  `*.md`; cite a tracker id or a design § instead. Repos copying the
+  script pick it up when they re-copy it.
+
 ## v0.6.0 — 2026-12-10
 
 ### Added
