@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `lint/done-gate.sh`: the done gate, a Claude Code `Stop` hook that
+  runs the repo's check (`make check`, or tsc + vitest for a Node repo)
+  when a session ends a turn with changes, and blocks the stop with the
+  failure output if it fails. Repos copy it to `.claude/hooks/` and wire
+  it in `.claude/settings.json` (see the script's header). It skips
+  clean trees and honours `stop_hook_active`.
+
 ## v0.6.0 — 2026-12-10
 
 ### Added
